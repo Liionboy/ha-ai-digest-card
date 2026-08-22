@@ -90,6 +90,11 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
     const objLabels: Record<string, string> = {
       person: 'persoană', car: 'mașină', dog: 'câine', cat: 'pisică', all: 'obiect',
     };
+    const objLabelsPlural: Record<string, string> = {
+      person: 'persoane', car: 'mașini', dog: 'câini', cat: 'pisici', all: 'obiecte',
+    };
+    const objLabel = (obj: string, n?: number) =>
+      n === 1 ? (objLabels[obj] || obj) : (objLabelsPlural[obj] || objLabels[obj] || obj);
     const activeDetections = findEntities(entities, ['_active_count$'], 'sensor', excludeEntities)
       .filter((e) => !['unknown', 'unavailable'].includes(e.state.toLowerCase()))
       .map((e) => ({ ent: e, count: parseFloat(e.state) }))
@@ -103,7 +108,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
         priority: 2,
         icon: '📷',
         category: 'CAMERĂ',
-        title: `${cam.charAt(0).toUpperCase() + cam.slice(1)}: ${objLabels[obj] || obj} detectat`,
+        title: `${cam.charAt(0).toUpperCase() + cam.slice(1)}: ${objLabel(obj, Math.round(det.count))} detectată`,
         detail: `${Math.round(det.count)} activ(e) chiar acum`,
         color: '#ef4444',
         entity_id: det.ent.entity_id,
@@ -126,6 +131,30 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
         detail: `Acum ${mins} min`,
         color: '#3b82f6',
         entity_id: lastCamera.entity_id,
+      });
+    }
+
+    // Insight permanent când nu sunt detecții active: status + sumar de azi
+    if (activeDetections.length === 0 && frigateCameras.length === 0) {
+      const coral = findEntity(entities, ['coral.*inference'], 'sensor', excludeEntities);
+      const coralMs = coral ? parseFloat(coral.state) : NaN;
+      const todayCounts = findEntities(entities, ['_(person|car|dog|cat)_count$'], 'sensor', excludeEntities)
+        .map((e) => ({ obj: (e.entity_id.match(/_([a-z]+)_count$/i)?.[1] || '').toLowerCase(), n: parseFloat(e.state) }))
+        .filter((c) => !isNaN(c.n) && c.n > 0);
+      const sums: Record<string, number> = {};
+      for (const c of todayCounts) sums[c.obj] = (sums[c.obj] || 0) + c.n;
+      const todayParts = Object.entries(sums).map(([obj, n]) => `${n} ${objLabel(obj, n)}`);
+      const detailBits = [`Frigate ${findEntity(entities, ['^sensor\.frigate_status$'], 'sensor', excludeEntities)?.state || 'ok'}`];
+      if (!isNaN(coralMs)) detailBits.push(`Coral ${Math.round(coralMs)}ms`);
+      if (todayParts.length) detailBits.push(`azi: ${todayParts.join(', ')}`);
+      insights.push({
+        id: 'cameras-quiet',
+        priority: 9,
+        icon: '📷',
+        category: 'CAMERĂ',
+        title: 'Camere: totul liniștit',
+        detail: detailBits.join(' · '),
+        color: '#22c55e',
       });
     }
   }
