@@ -5,7 +5,7 @@ import { AIDigestCardConfig, Insight, DEFAULT_CONFIG } from './types';
 import { computeInsights } from './insight-engine';
 
 const CARD_NAME = 'ha-ai-digest-card';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 console.info(
   `%c 🧠 AI-DIGEST-CARD %c v${VERSION} `,
@@ -21,6 +21,7 @@ export class AIDigestCard extends LitElement {
   @state() private _insights: Insight[] = [];
   @state() private _loading = true;
   @state() private _lastRefresh = 0;
+  @state() private _monitoredCount = 0;
 
   private _interval: ReturnType<typeof setInterval> | null = null;
 
@@ -50,6 +51,7 @@ export class AIDigestCard extends LitElement {
 
   updated(changedProps: Map<string, unknown>): void {
     super.updated(changedProps);
+    if (changedProps.has('config')) this._startRefresh();
     if (changedProps.has('hass') && this.hass) this._compute();
   }
 
@@ -62,9 +64,12 @@ export class AIDigestCard extends LitElement {
   private _compute(): void {
     if (!this.hass) return;
     const now = Date.now();
-    if (now - this._lastRefresh < 5000) return;
+    const refreshMs = Math.max(60000, (this.config?.refresh_minutes ?? 5) * 60 * 1000);
+    if (now - this._lastRefresh < refreshMs) return;
     this._lastRefresh = now;
     this._insights = computeInsights(this.hass.states as never, this.config);
+    const excluded = new Set(this.config?.exclude_entities ?? []);
+    this._monitoredCount = Object.keys(this.hass.states).filter((id) => !excluded.has(id)).length;
     this._loading = false;
   }
 
@@ -100,6 +105,12 @@ export class AIDigestCard extends LitElement {
               <div class="header-subtitle">${this._insights.length} insight-uri</div>
             </div>
             <button class="refresh-btn" @click=${this._refreshNow}>↻</button>
+          </div>
+        ` : nothing}
+        ${this.config.show_quick_stats !== false ? html`
+          <div class="quick-stats">
+            <span>⚡ ${this._insights.length} insight${this._insights.length === 1 ? '' : '-uri'}</span>
+            <span>👁️ ${this._monitoredCount} entități monitorizate</span>
           </div>
         ` : nothing}
         <div class="content">
@@ -147,6 +158,7 @@ export class AIDigestCard extends LitElement {
       .header.severity-warning .header-icon { filter: hue-rotate(30deg); }
       .refresh-btn { background: none; border: 1px solid rgba(255,255,255,0.15); color: var(--secondary-text-color); padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; }
       .refresh-btn:hover { background: rgba(255,255,255,0.08); }
+      .quick-stats { display: flex; gap: 16px; padding: 10px 20px; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 12px; color: var(--secondary-text-color); }
       .content { padding: 8px 0; }
       .empty { padding: 32px; text-align: center; color: var(--secondary-text-color); }
       .insight { display: flex; gap: 12px; padding: 12px 16px; margin: 4px 12px; border-radius: 10px; background: rgba(255,255,255,0.03); border-left: 4px solid var(--color, #6b7280); cursor: pointer; transition: background 0.2s; }

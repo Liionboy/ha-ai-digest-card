@@ -24,14 +24,13 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
       .map((s) => s.id)
   );
 
-  const isExcluded = (id: string) => excludeEntities.has(id);
   const isSourceEnabled = (id: string) => enabledSources.has(id);
   const now = Date.now();
 
   // === SECURITY ===
   if (isSourceEnabled('security')) {
     // Poarta / Garage door
-    const poarta = findEntity(entities, ['poarta', 'garage_door', 'garage'], 'binary_sensor');
+    const poarta = findEntity(entities, ['poarta', 'garage_door', 'garage'], 'binary_sensor', excludeEntities);
     if (poarta && poarta.state === 'on') {
       const mins = Math.floor((now - new Date(poarta.last_changed).getTime()) / 60000);
       insights.push({
@@ -48,7 +47,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
     }
 
     // Alarm
-    const alarm = findEntity(entities, ['alarmo', 'home_alarm', 'alarm'], 'alarm_control_panel');
+    const alarm = findEntity(entities, ['alarmo', 'home_alarm', 'alarm'], 'alarm_control_panel', excludeEntities);
     if (alarm && alarm.state !== 'disarmed') {
       const labels: Record<string, string> = {
         armed_away: 'Armată (plecat)',
@@ -70,7 +69,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
     }
 
     // Motion sensors active
-    const motionSensors = findEntities(entities, ['motion', 'pir', 'occupancy'], 'binary_sensor')
+    const motionSensors = findEntities(entities, ['motion', 'pir', 'occupancy'], 'binary_sensor', excludeEntities)
       .filter((e) => e.state === 'on');
     if (motionSensors.length > 0) {
       insights.push({
@@ -87,8 +86,8 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
 
   // === CAMERAS / FRIGATE ===
   if (isSourceEnabled('cameras')) {
-    const frigateCameras = findEntities(entities, ['frigate'], 'sensor')
-      .filter((e) => e.entity_id.includes('last_camera') && e.state !== 'Unknown');
+    const frigateCameras = findEntities(entities, ['frigate'], 'sensor', excludeEntities)
+      .filter((e) => e.entity_id.includes('last_camera') && !['unknown', 'unavailable'].includes(e.state.toLowerCase()));
     if (frigateCameras.length > 0) {
       const lastCamera = frigateCameras[0];
       const mins = Math.floor((now - new Date(lastCamera.last_changed).getTime()) / 60000);
@@ -108,8 +107,8 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
   // === UTILITIES ===
   if (isSourceEnabled('utilities')) {
     // Digi
-    const digiAchitata = findEntity(entities, ['digi_factura_achitata', 'digi.*achitata'], 'sensor');
-    const digiRest = findEntity(entities, ['digi_are_rest', 'digi.*rest'], 'sensor');
+    const digiAchitata = findEntity(entities, ['digi_factura_achitata', 'digi.*achitata'], 'sensor', excludeEntities);
+    const digiRest = findEntity(entities, ['digi_are_rest', 'digi.*rest'], 'sensor', excludeEntities);
     if (digiRest && digiRest.state === 'True') {
       insights.push({
         id: 'utilities-digi-unpaid',
@@ -122,7 +121,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
         entity_id: digiRest.entity_id,
       });
     } else if (digiAchitata && digiAchitata.state === 'True') {
-      const dataFactura = findEntity(entities, ['digi_data_ultimei', 'digi.*data'], 'sensor');
+      const dataFactura = findEntity(entities, ['digi_data_ultimei', 'digi.*data'], 'sensor', excludeEntities);
       insights.push({
         id: 'utilities-digi-ok',
         priority: 8,
@@ -136,7 +135,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
     }
 
     // Hidroelectrica
-    const hidroRestanta = findEntity(entities, ['hidroelectrica.*factura_restanta', 'hidro.*restanta'], 'sensor');
+    const hidroRestanta = findEntity(entities, ['hidroelectrica.*factura_restanta', 'hidro.*restanta'], 'sensor', excludeEntities);
     if (hidroRestanta) {
       if (hidroRestanta.state === 'Da') {
         const total = (hidroRestanta.attributes as Record<string, unknown>)?.['Total neachitat'] || '';
@@ -167,7 +166,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
     }
 
     // Carburant
-    const carburant = findEntity(entities, ['carburant', 'fuel', 'benzina', 'motorina'], 'sensor');
+    const carburant = findEntity(entities, ['carburant', 'fuel', 'benzina', 'motorina'], 'sensor', excludeEntities);
     if (carburant) {
       insights.push({
         id: 'utilities-fuel',
@@ -185,7 +184,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
   // === CLIMATE ===
   if (isSourceEnabled('climate')) {
     const thermostats = Object.values(entities)
-      .filter((e) => e.entity_id.startsWith('climate.') && e.state !== 'off' && e.state !== 'unavailable');
+      .filter((e) => e.entity_id.startsWith('climate.') && !excludeEntities.has(e.entity_id) && e.state !== 'off' && e.state !== 'unavailable');
     if (thermostats.length > 0) {
       const details = thermostats
         .slice(0, 4)
@@ -208,12 +207,12 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
 
   // === HEAT PUMP ===
   if (isSourceEnabled('heat_pump')) {
-    const pompa = findEntity(entities, ['pompa_caldura', 'heat_pump'], 'switch');
+    const pompa = findEntity(entities, ['pompa_caldura', 'heat_pump'], 'switch', excludeEntities);
     if (pompa && pompa.state === 'on') {
-      const dhw = findEntity(entities, ['chofu.*dhw', 'temperatura_dhw'], 'sensor');
-      const tur = findEntity(entities, ['chofu.*tur', 'temperatura_tur'], 'sensor');
-      const retur = findEntity(entities, ['chofu.*retur', 'temperatura_retur'], 'sensor');
-      const exterior = findEntity(entities, ['chofu.*exterior', 'temperatura_exterior'], 'sensor');
+      const dhw = findEntity(entities, ['chofu.*dhw', 'temperatura_dhw'], 'sensor', excludeEntities);
+      const tur = findEntity(entities, ['chofu.*tur', 'temperatura_tur'], 'sensor', excludeEntities);
+      const retur = findEntity(entities, ['chofu.*retur', 'temperatura_retur'], 'sensor', excludeEntities);
+      const exterior = findEntity(entities, ['chofu.*exterior', 'temperatura_exterior'], 'sensor', excludeEntities);
 
       if (dhw || tur) {
         const parts = [];
@@ -238,18 +237,19 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
 
   // === SOLAR ===
   if (isSourceEnabled('solar')) {
-    const pvPower = findEntity(entities, ['pv_power', 'solar_power', 'pv.*power'], 'sensor');
-    const housePower = findEntity(entities, ['house_consumption', 'consum.*casa', 'load_power'], 'sensor');
+    const pvPower = findEntity(entities, ['pv_power', 'solar_power', 'pv.*power'], 'sensor', excludeEntities);
+    const housePower = findEntity(entities, ['house_consumption', 'consum.*casa', 'load_power'], 'sensor', excludeEntities);
     const pvVal = pvPower ? parseFloat(pvPower.state) : NaN;
     const houseVal = housePower ? parseFloat(housePower.state) : NaN;
 
     if (!isNaN(pvVal) || !isNaN(houseVal)) {
-      const pvW = isNaN(pvVal) ? 0 : Math.round(pvVal * (pvVal < 10 ? 1000 : 1));
+      const pvUnit = String((pvPower?.attributes as Record<string, unknown>)?.unit_of_measurement ?? '').toLowerCase();
+      const pvW = isNaN(pvVal) ? 0 : Math.round(pvUnit === 'kw' ? pvVal * 1000 : pvVal);
       const houseW = isNaN(houseVal) ? 0 : Math.round(houseVal);
       const net = houseW - pvW;
       const status = net > 0 ? `Import ${net}W` : pvW > 0 ? `Export ${Math.abs(net)}W` : 'Fără producție';
 
-      const goodweErrors = findEntity(entities, ['goodwe.*error', 'inverter.*error'], 'sensor');
+      const goodweErrors = findEntity(entities, ['goodwe.*error', 'inverter.*error'], 'sensor', excludeEntities);
       const hasErrors = goodweErrors && goodweErrors.state !== '0';
 
       insights.push({
@@ -267,9 +267,9 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
 
   // === WEATHER ===
   if (isSourceEnabled('weather')) {
-    const weatherAlerts = findEntity(entities, ['pirateweather_alerts', 'weather.*alert'], 'sensor');
+    const weatherAlerts = findEntity(entities, ['pirateweather_alerts', 'weather.*alert'], 'sensor', excludeEntities);
     const alertCount = weatherAlerts ? parseInt(weatherAlerts.state) : 0;
-    const weatherIcon = findEntity(entities, ['met_weather_icon', 'weather.*icon'], 'sensor');
+    const weatherIcon = findEntity(entities, ['met_weather_icon', 'weather.*icon'], 'sensor', excludeEntities);
 
     if (alertCount > 0) {
       insights.push({
@@ -297,7 +297,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
 
   // === VACUUM ===
   if (isSourceEnabled('vacuum')) {
-    const vacuum = findEntity(entities, ['vacuum', 'roborock', 'noci'], 'vacuum');
+    const vacuum = findEntity(entities, ['vacuum', 'roborock', 'noci'], 'vacuum', excludeEntities);
     if (vacuum && vacuum.state !== 'docked' && vacuum.state !== 'unavailable') {
       const labels: Record<string, string> = {
         cleaning: '🧹 Curăță acum',
@@ -321,7 +321,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
   // === UPDATES ===
   if (isSourceEnabled('updates')) {
     const updates = Object.values(entities)
-      .filter((e) => e.entity_id.startsWith('update.') && e.state === 'on');
+      .filter((e) => e.entity_id.startsWith('update.') && !excludeEntities.has(e.entity_id) && e.state === 'on');
     if (updates.length > 0) {
       const names = updates
         .slice(0, 3)
@@ -342,7 +342,7 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
   // === SYSTEM ===
   if (isSourceEnabled('system')) {
     const unavailableCount = Object.values(entities)
-      .filter((e) => e.state === 'unavailable').length;
+      .filter((e) => !excludeEntities.has(e.entity_id) && e.state === 'unavailable').length;
     if (unavailableCount > 0) {
       insights.push({
         id: 'system-unavailable',
@@ -366,12 +366,14 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
 function findEntity(
   entities: HassEntities,
   patterns: string[],
-  domain?: string
+  domain?: string,
+  exclude?: Set<string>
 ): HassEntities[string] | null {
   for (const pattern of patterns) {
     const regex = new RegExp(pattern, 'i');
     for (const [id, entity] of Object.entries(entities)) {
       if (domain && !id.startsWith(domain + '.')) continue;
+      if (exclude && exclude.has(id)) continue;
       if (regex.test(id) || regex.test(friendlyName(entity))) {
         return entity;
       }
@@ -383,14 +385,19 @@ function findEntity(
 function findEntities(
   entities: HassEntities,
   patterns: string[],
-  domain?: string
+  domain?: string,
+  exclude?: Set<string>
 ): HassEntities[string][] {
   const results: HassEntities[string][] = [];
+  const seen = new Set<string>();
   for (const pattern of patterns) {
     const regex = new RegExp(pattern, 'i');
     for (const [id, entity] of Object.entries(entities)) {
       if (domain && !id.startsWith(domain + '.')) continue;
+      if (exclude && exclude.has(id)) continue;
+      if (seen.has(entity.entity_id)) continue;
       if (regex.test(id) || regex.test(friendlyName(entity))) {
+        seen.add(entity.entity_id);
         results.push(entity);
       }
     }
