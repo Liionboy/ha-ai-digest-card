@@ -86,9 +86,35 @@ export function computeInsights(entities: HassEntities, config: AIDigestCardConf
 
   // === CAMERAS / FRIGATE ===
   if (isSourceEnabled('cameras')) {
+    // Active detections via Frigate *_active_count sensors (intrare/terasa naming)
+    const objLabels: Record<string, string> = {
+      person: 'persoană', car: 'mașină', dog: 'câine', cat: 'pisică', all: 'obiect',
+    };
+    const activeDetections = findEntities(entities, ['_active_count$'], 'sensor', excludeEntities)
+      .filter((e) => !['unknown', 'unavailable'].includes(e.state.toLowerCase()))
+      .map((e) => ({ ent: e, count: parseFloat(e.state) }))
+      .filter((d) => !isNaN(d.count) && d.count > 0);
+    for (const det of activeDetections) {
+      const m = det.ent.entity_id.match(/^sensor\.(.+?)_([a-z]+)_active_count$/i);
+      const cam = m ? m[1] : 'Cameră';
+      const obj = m ? m[2].toLowerCase() : 'all';
+      insights.push({
+        id: 'cameras-active-' + det.ent.entity_id,
+        priority: 2,
+        icon: '📷',
+        category: 'CAMERĂ',
+        title: `${cam.charAt(0).toUpperCase() + cam.slice(1)}: ${objLabels[obj] || obj} detectat`,
+        detail: `${Math.round(det.count)} activ(e) chiar acum`,
+        color: '#ef4444',
+        entity_id: det.ent.entity_id,
+        actions: [{ label: 'Vezi camera', action: 'more-info', entity_id: det.ent.entity_id }],
+      });
+    }
+
+    // Fallback: ultima detecție (senzori *_last_camera cu stare validă)
     const frigateCameras = findEntities(entities, ['frigate'], 'sensor', excludeEntities)
       .filter((e) => e.entity_id.includes('last_camera') && !['unknown', 'unavailable'].includes(e.state.toLowerCase()));
-    if (frigateCameras.length > 0) {
+    if (activeDetections.length === 0 && frigateCameras.length > 0) {
       const lastCamera = frigateCameras[0];
       const mins = Math.floor((now - new Date(lastCamera.last_changed).getTime()) / 60000);
       insights.push({

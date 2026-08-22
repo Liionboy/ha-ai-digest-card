@@ -1,6 +1,6 @@
 {
   "name": "ha-ai-digest-card",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "AI Digest Card for Home Assistant — actionable home insights at a glance",
   "main": "dist/ha-ai-digest-card.js",
   "type": "module",
